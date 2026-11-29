@@ -166,6 +166,8 @@ textarea{min-height:76px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px}
 .kpi{background:#fff;border-radius:var(--r);padding:16px;box-shadow:0 1px 0 var(--line)}
 .kpi b{display:block;font-size:26px;color:var(--navy)}
+.phc{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:999px;padding:4px 10px;font-size:12.5px;min-height:30px;cursor:pointer}.phc.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.kpi .kn{display:block;font-size:26px;font-weight:700;color:var(--navy)}
 .kpi span{font-size:14px;color:var(--mute)}
 table{width:100%;border-collapse:collapse;background:#fff;border-radius:var(--r);overflow:hidden}
 th,td{padding:11px 12px;border-bottom:1px solid var(--line);text-align:start;vertical-align:middle}
@@ -579,7 +581,7 @@ let acc={owner:false,perms:[]};
 const can=k=>acc.owner||acc.perms.includes(k);
 async function access(uid){const a=await sb.from('admins').select('user_id').eq('user_id',uid).maybeSingle();if(a.data)return{owner:true,perms:Object.keys(PERMS)};
   const p=await sb.from('panel_users').select('perms,active,name').eq('user_id',uid).maybeSingle();if(p.data&&p.data.active&&p.data.perms&&p.data.perms.length)return{owner:false,perms:p.data.perms,name:p.data.name};return null}
-const TAB_PERM={orders:'orders',products:'products',stock:'stock',cats:'products',types:'products',seasons:'products',front:'products',history:'history',commission:'commission',settings:'settings',users:'owner',account:''};
+const TAB_PERM={orders:'orders',products:'products',stock:'stock',cats:'products',types:'products',seasons:'products',photos:'products',front:'products',history:'history',commission:'commission',settings:'settings',users:'owner',account:''};
 const tabOk=k=>TAB_PERM[k]===''||(TAB_PERM[k]==='owner'?acc.owner:can(TAB_PERM[k]));
 function renderAdmin(){
   $('#searchBox').style.display='none';
@@ -590,11 +592,11 @@ function renderAdmin(){
     const a=await access(r.data.user.id);
     if(!a){await sb.auth.signOut();$('#lgErr').textContent='هذا الحساب ما عنده صلاحية دخول لوحة التحكم';return}
     acc=a;authed=true;await Promise.all([loadOrders(),reloadAllProducts()]);renderAdmin()});return}
-  const T=Object.fromEntries(Object.entries({orders:'الطلبات',products:'المنتجات',stock:'المخزون',cats:'الأقسام',types:'أنواع النشاط',seasons:'العروض الموسمية',front:'واجهة المتجر',history:'السجل',commission:'العمولة',settings:'الإعدادات',users:'المستخدمين',account:'حسابي'}).filter(([k])=>tabOk(k)));
+  const T=Object.fromEntries(Object.entries({orders:'الطلبات',products:'المنتجات',stock:'المخزون',cats:'الأقسام',types:'أنواع النشاط',seasons:'العروض الموسمية',photos:'صور بالجملة',front:'واجهة المتجر',history:'السجل',commission:'العمولة',settings:'الإعدادات',users:'المستخدمين',account:'حسابي'}).filter(([k])=>tabOk(k)));
   if(!T[adminTab])adminTab=Object.keys(T)[0];
   $('#app').innerHTML=`<div class="demo" id="adminNote" style="display:none"></div>
   <div class="tabs">${Object.entries(T).map(([k,v])=>`<button class="tab ${k===adminTab?'on':''}" data-tab="${k}">${v}</button>`).join('')}<button class="tab" id="out" style="margin-inline-start:auto">خروج</button></div><div id="pane"></div>`;
-  ({orders:paneOrders,products:paneProducts,stock:paneStock,cats:paneCats,types:paneTypes,seasons:paneSeasons,front:paneFront,history:paneHistory,commission:paneCommission,settings:paneSettings,users:paneUsers,account:paneAccount})[adminTab]();
+  ({orders:paneOrders,products:paneProducts,stock:paneStock,cats:paneCats,types:paneTypes,seasons:paneSeasons,photos:panePhotos,front:paneFront,history:paneHistory,commission:paneCommission,settings:paneSettings,users:paneUsers,account:paneAccount})[adminTab]();
 }
 let ofilter='all';
 function paneOrders(){
@@ -927,6 +929,40 @@ function paneTypes(){pickPane({key:'types',prefix:'type',path:'/b/',load:()=>RT.
   intro:'أنواع النشاط تظهر في الصفحة الرئيسية تحت «تسوّق حسب نوع نشاطك»، ولكل نوع صفحة خاصة. الأقسام تُختار تلقائياً حسب اسم النوع ووصفه، ويمكنك إزالة العلامة عن أي قسم أو قسم فرعي لا يناسب. المنتج الواحد يمكن أن يظهر في أكثر من نوع.',
   namePh:'اسم النوع (مثلاً: الفنادق)',hide:true,dim:t=>t.hidden,status:t=>t.hidden?'<span style="font-weight:700;color:var(--bad)">مخفي</span>':'',blank:()=>({hidden:false}),
   addLabel:'+ نوع نشاط جديد',resetLabel:'استرجاع الأنواع الافتراضية',saveLabel:'حفظ أنواع النشاط',saved:'تم حفظ أنواع النشاط – تظهر في المتجر خلال دقيقة',again:()=>paneTypes()})}
+const arN=s=>String(s??'').toLowerCase().replace(/[ً-ْـ]/g,'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const arT=s=>arN(s).split(' ').filter(w=>w.length>1&&!/^\d+$/.test(w)&&!['png','jpg','jpeg','webp','copy','new','folder'].includes(w)).map(w=>w.length>3&&w.startsWith('ال')?w.slice(2):w);
+function photoGuess(fname){const t=arT(fname.replace(/\.[a-z]+$/i,''));if(!t.length)return[];
+  return db.products.map(p=>{const pt=new Set(arT([p.name,p.name_en,p.sub,p.cat].join(' ')));let s=0;for(const w of t){if(pt.has(w))s+=2;else if([...pt].some(x=>x.length>2&&(x.includes(w)||w.includes(x))))s+=1}if(arN(p.name)&&arN(fname).includes(arN(p.name)))s+=3;return[s,p]}).filter(x=>x[0]>=2).sort((a,b)=>b[0]-a[0]||(!!a[1].img-!!b[1].img)).slice(0,5).map(x=>x[1])}
+let PH=[];
+function panePhotos(){const lab=p=>`${p.name} — ${p.cat||''}${p.sub?' / '+p.sub:''} #${p.id}`;const byLab=new Map(db.products.map(p=>[lab(p),p]));
+  const done=PH.filter(x=>x.pid).length,noimg=db.products.filter(p=>!p.img).length;
+  $('#pane').innerHTML=`<div class="kpis"><div class="kpi"><span class="kn">${db.products.length}</span><span>منتج</span></div><div class="kpi"><span class="kn">${noimg}</span><span>منتج بدون صورة</span></div><div class="kpi"><span class="kn">${PH.length}</span><span>صورة مختارة</span></div><div class="kpi"><span class="kn">${done}</span><span>صورة مربوطة بمنتج</span></div></div>
+  <p class="muted" style="margin:0 0 10px">اختر عدة صور دفعة واحدة (أو اسحبها إلى هنا). يقترح النظام المنتج من اسم الملف، ويمكنك تغييره بالبحث بالاسم. عند الحفظ تُرفع الصور وتصبح الصورة الرئيسية للمنتج. المنتجات التي لديها صورة لا تُستبدل صورتها إلا إذا اخترت «استبدال».</p>
+  <div id="phDrop" style="border:2px dashed var(--line);border-radius:var(--r);padding:18px;text-align:center;margin-bottom:12px;background:#fff"><label class="btn" style="cursor:pointer;display:inline-flex;align-items:center;width:auto">اختيار صور<input type="file" id="phIn" accept="image/*" multiple hidden></label> <span class="muted">أو اسحب الصور هنا</span></div>
+  <datalist id="phList">${db.products.map(p=>`<option value="${esc(lab(p))}">`).join('')}</datalist>
+  ${PH.length?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="btn" id="phSave" ${done?'':'disabled'}>حفظ ${done} صورة على المنتجات</button><button class="btn ghost" id="phClr">مسح القائمة</button><span id="phMsg" class="muted" style="align-self:center"></span></div>`:''}
+  <div id="phGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px">${PH.map((x,i)=>{const p=x.pid&&db.products.find(q=>q.id===x.pid);
+    return `<div style="background:#fff;border-radius:var(--r);padding:10px;box-shadow:0 1px 0 var(--line);${x.ok?'opacity:.55':''}"><img src="${x.data}" alt="" style="width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:8px">
+    <div class="muted" dir="auto" style="font-size:12px;margin:6px 0;word-break:break-all;text-align:start">${esc(x.name)}</div>
+    ${x.ok?'<b style="color:var(--ok,green)">✓ حُفظت</b>':`<input list="phList" data-ph="${i}" placeholder="ابحث عن المنتج…" value="${p?esc(lab(p)):''}" style="width:100%;${p?'border-color:var(--navy);font-weight:600':''}">
+    ${x.sug.length?`<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px">${x.sug.map(s=>`<button class="phc ${s.id===x.pid?'on':''}" data-phs="${i}" data-pid="${esc(s.id)}">${esc(s.name)}${s.img?' 🖼':''}</button>`).join('')}</div>`:'<div class="muted" style="font-size:12px;margin-top:6px">لا يوجد اقتراح – ابحث بالاسم</div>'}
+    ${p&&p.img?`<label style="display:flex;gap:6px;align-items:center;margin-top:6px;font-size:13px"><input type="checkbox" data-phr="${i}" ${x.rep?'checked':''}> استبدال الصورة الحالية <img src="${esc(p.img)}" alt="" style="width:32px;height:32px;object-fit:cover;border-radius:4px"></label>`:''}
+    <button class="btn ghost" data-phx="${i}" style="margin-top:6px;font-size:12px">إزالة</button>`}</div>`}).join('')}</div>`;
+  const add=fs=>{let n=0;[...fs].filter(f=>/^image\//.test(f.type)).forEach(f=>{n++;shrink(f,1200,d=>{const sug=photoGuess(f.name);PH.push({name:f.name,data:d,sug,pid:sug[0]&&!sug[0].img?sug[0].id:'',rep:false});if(--n===0)panePhotos()})})};
+  $('#phIn').onchange=e=>add(e.target.files);
+  const dz=$('#phDrop');dz.ondragover=e=>{e.preventDefault();dz.style.borderColor='var(--navy)'};dz.ondragleave=()=>dz.style.borderColor='';dz.ondrop=e=>{e.preventDefault();add(e.dataTransfer.files)};
+  document.querySelectorAll('[data-ph]').forEach(el=>el.onchange=()=>{const p=byLab.get(el.value);PH[+el.dataset.ph].pid=p?p.id:'';panePhotos()});
+  document.querySelectorAll('[data-phs]').forEach(el=>el.onclick=()=>{const x=PH[+el.dataset.phs];x.pid=x.pid===el.dataset.pid?'':el.dataset.pid;panePhotos()});
+  document.querySelectorAll('[data-phr]').forEach(el=>el.onchange=()=>{PH[+el.dataset.phr].rep=el.checked});
+  document.querySelectorAll('[data-phx]').forEach(el=>el.onclick=()=>{PH.splice(+el.dataset.phx,1);panePhotos()});
+  $('#phClr')&&($('#phClr').onclick=()=>{PH=[];panePhotos()});
+  $('#phSave')&&($('#phSave').onclick=async()=>{const b=$('#phSave');b.disabled=true;const todo=PH.filter(x=>x.pid&&!x.ok);const changed=new Map();let skip=0,k=0;
+    for(const x of todo){const p=db.products.find(q=>q.id===x.pid);if(!p)continue;if(p.img&&!x.rep&&!changed.has(p.id)){skip++;continue}
+      $('#phMsg').textContent=`جارٍ رفع ${++k} من ${todo.length}…`;const url=await uploadImg(x.data);if(!url)break;
+      const q=changed.get(p.id)||JSON.parse(JSON.stringify(p));q.img=url;changed.set(p.id,q);x.url=url}
+    if(changed.size&&await persist([...changed.values()])){PH.forEach(x=>{if(x.url)x.ok=true});toast(`حُفظت ${changed.size} صورة`)}
+    panePhotos();if(skip)$('#phMsg').textContent=`تم تخطي ${skip} صورة لأن المنتج لديه صورة (اختر «استبدال» إن أردت)`})}
+
 function paneSeasons(){const d=RT.today();const tags=[...new Set(db.products.flatMap(p=>p.tags||[]))];
   pickPane({key:'seasons',prefix:'offer',path:'/offers/',load:()=>RT.seasons(db.settings,true),defaults:()=>RT.DEFAULT_SEASONS,member:(t,p)=>RT.inSeason(t,p),suggest:(x,c)=>RT.suggestSeasonPick(x,c),allowAll:true,
   intro:(db.settings.offersReady?'':'<b style="color:var(--bad)">تنبيه: الخصومات لا تُطبَّق قبل تشغيل ملف 16-seasonal-offers.sql في Supabase مرة واحدة. يمكنك إعداد المواسم الآن.</b><br>')+'المواسم تظهر في صفحة «العروض» وفي شريط أعلى الصفحة الرئيسية خلال فترتها. اختر الأقسام (تُختار تلقائياً من الاسم)، وحدد التاريخين ونسبة الخصم إن وجدت. الخصم يُطبَّق على الأسعار في المتجر وعلى الطلبات تلقائياً خلال الفترة فقط، ويمكن ترك النسبة صفراً لعرض تشكيلة الموسم بدون خصم.',
