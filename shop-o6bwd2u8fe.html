@@ -306,6 +306,10 @@ async function uploadImg(dataUrl){if(!dataUrl||!dataUrl.startsWith('data:'))retu
 async function uploadProductImgs(p){if(p.img&&p.img.startsWith('data:'))p.img=await uploadImg(p.img);for(const v of p.vars)if(v.img&&v.img.startsWith('data:'))v.img=await uploadImg(v.img)}
 const $=s=>document.querySelector(s);
 const latin=s=>String(s??'').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-1776);
+// product codes (sku / barcode): typed with or without leading zeros, Arabic or Latin digits
+const codeN=s=>latin(s).trim().toLowerCase().replace(/[\s\-\/._]+/g,'').replace(/^0+(?=\d)/,'');
+const codeQ=s=>{const c=codeN(s);return /^[a-z0-9]{3,}$/.test(c)&&/\d/.test(c)?c:''};
+const codeHit=(p,c,pre)=>!!c&&(p.vars||[]).some(v=>{const k=codeN(v.sku||'');return k&&(k===c||(pre&&c.length>=4&&k.startsWith(c)))});
 const norm=s=>latin(s).toLowerCase().replace(/[\u064B-\u0652\u0640]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/ؤ/g,'و').replace(/ئ/g,'ي');
 const maxQ=v=>v.stock==null?Infinity:Math.max(0,+v.stock);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -462,8 +466,9 @@ function renderShop(){
     ${S.length?`<div class="segrow">${S.map(x=>{const n=vis.filter(p=>RT.inSeason(x,p)).length;return `<a class="seg" href="${L.season(x)}" data-nav><span class="si">${sPics(x,cover)?`<img src="${sPics(x,cover)}" alt="" loading="lazy" decoding="async">`:''}${RT.live(x,d)&&+x.off?`<span class="offb">−${+x.off}%</span>`:''}</span><b>${esc(sName(x))}</b><span class="sd">${esc(sDesc(x)||'')}</span><span class="count">${esc(offLine(x))} · ${n} ${en()?'products':'منتج'}</span></a>`}).join('')}</div>`:`<div class="empty">${en()?'No offers right now. Follow us on Instagram to hear about the next ones.':'لا توجد عروض حالياً. تابعنا على إنستغرام لتعرف العروض القادمة.'}</div>`}`;
     return}
   // list pages: category / sub-category / all / occasion / search
-  const q=norm(v.view==='search'?v.q.trim():'');const ci=T.find(x=>x.name===v.cat);
-  let list=vis.filter(p=>(!v.seg||RT.inSeg(v.seg,p))&&(!v.season||RT.inSeason(v.season,p))&&(!v.cat||p.cat===v.cat)&&(!v.sub||p.sub===v.sub)&&(!v.tag||(p.tags||[]).includes(v.tag))&&(!q||q.split(' ').every(w=>skey(p).includes(w)))&&(!onlyIn||availP(p)));
+  const q=norm(v.view==='search'?v.q.trim():'');const cq=v.view==='search'?codeQ(v.q):'';const ci=T.find(x=>x.name===v.cat);
+  let list=vis.filter(p=>(!v.seg||RT.inSeg(v.seg,p))&&(!v.season||RT.inSeason(v.season,p))&&(!v.cat||p.cat===v.cat)&&(!v.sub||p.sub===v.sub)&&(!v.tag||(p.tags||[]).includes(v.tag))&&(!q||q.split(' ').every(w=>skey(p).includes(w))||codeHit(p,cq,true))&&(!onlyIn||availP(p)));
+  if(cq){const ex=list.filter(p=>codeHit(p,cq));if(ex.length)list=[...ex,...list.filter(p=>!ex.includes(p))]}
   if(v.seg&&!v.cat)list=list.map((p,i)=>[p,i]).sort((x,y)=>RT.segRank(v.seg,x[0])-RT.segRank(v.seg,y[0])||x[1]-y[1]).map(x=>x[0]);
   list=list.map((p,i)=>[p,i]).sort((x,y)=>sortBy==='price-asc'?minPrice(x[0])-minPrice(y[0])||x[1]-y[1]:sortBy==='price-desc'?(minPrice(y[0])===Infinity?-1:minPrice(x[0])===Infinity?1:minPrice(y[0])-minPrice(x[0]))||x[1]-y[1]:sortBy==='name'?pn(x[0]).localeCompare(pn(y[0]),en()?'en':'ar'):(availP(y[0])-availP(x[0]))||x[1]-y[1]).map(x=>x[0]);
   const more=list.length>shown;
@@ -630,13 +635,13 @@ function paneProducts(){
   const FL={hidden:['مخفية',p=>!p.visible],ask:['سعر عند الطلب',p=>p.ask],old:['سعر قديم',p=>!!p.date],noimg:['بدون صورة',p=>!(p.img||p.vars.some(v=>v.img))],low:['كمية قليلة',p=>p.vars.some(v=>v.stock!=null&&v.stock<10)]};
   const known=new Set(cats.map(c=>c.name));const orphan=P.filter(p=>!known.has(p.cat));
   const inCat=(p,c,sb)=>(c==='__none'?!known.has(p.cat):(!c||p.cat===c))&&(!sb||(sb==='__none'?!p.sub:p.sub===sb));
-  const match=p=>inCat(p,pf.cat,pf.sub)&&(!pf.flt||FL[pf.flt][1](p))&&(!pf.q||norm(p.name+' '+(p.name_en||'')+' '+p.vars.map(v=>v.sku||'').join(' ')).includes(norm(pf.q)));
+  const match=p=>inCat(p,pf.cat,pf.sub)&&(!pf.flt||FL[pf.flt][1](p))&&(!pf.q||norm(p.name+' '+(p.name_en||'')+' '+p.id+' '+p.vars.map(v=>v.sku||'').join(' ')).includes(norm(pf.q))||codeHit(p,codeQ(pf.q),true));
   const side=`<nav class="pside"><button class="pcat ${!pf.cat?'on':''}" data-pc="">كل المنتجات <span>${P.length}</span></button>
    ${cats.map(c=>`<button class="pcat ${pf.cat===c.name&&!pf.sub?'on':''}" data-pc="${esc(c.name)}">${esc(c.name)} <span>${P.filter(p=>p.cat===c.name).length}</span></button>
    ${pf.cat===c.name?`<div class="psubs">${(c.subs||[]).map(x=>`<button class="psub ${pf.sub===x.name?'on':''}" data-pc="${esc(c.name)}" data-ps="${esc(x.name)}">${esc(x.name)} <span>${P.filter(p=>p.cat===c.name&&p.sub===x.name).length}</span></button>`).join('')}${P.some(p=>p.cat===c.name&&!p.sub)?`<button class="psub ${pf.sub==='__none'?'on':''}" data-pc="${esc(c.name)}" data-ps="__none">بدون قسم فرعي <span>${P.filter(p=>p.cat===c.name&&!p.sub).length}</span></button>`:''}</div>`:''}`).join('')}
    ${orphan.length?`<button class="pcat ${pf.cat==='__none'?'on':''}" data-pc="__none" style="color:var(--bad)">بدون قسم <span>${orphan.length}</span></button>`:''}</nav>`;
   $('#pane').innerHTML=`<div class="pwrap">${side}<div class="pmain">
-   <div class="toolbar"><input id="pq" type="text" placeholder="ابحث في المنتجات" value="${esc(pf.q)}" style="max-width:300px"><button class="btn gold" id="newP">+ منتج جديد</button></div>
+   <div class="toolbar"><input id="pq" type="search" placeholder="ابحث بالاسم أو الرمز / الباركود" value="${esc(pf.q)}" style="max-width:300px"><button class="btn gold" id="newP">+ منتج جديد</button></div>
    <div class="occ" style="margin-bottom:10px">${Object.entries(FL).map(([k,[n,f]])=>`<button class="ochip ${pf.flt===k?'on':''}" data-pfl="${k}">${n} <b>${P.filter(f).length}</b></button>`).join('')}</div>
    <div id="bulk"></div><div id="plist"></div></div></div>`;
   const draw=()=>{const all=P.filter(match);const list=all.slice(0,300);
@@ -931,10 +936,12 @@ function paneTypes(){pickPane({key:'types',prefix:'type',path:'/b/',load:()=>RT.
   addLabel:'+ نوع نشاط جديد',resetLabel:'استرجاع الأنواع الافتراضية',saveLabel:'حفظ أنواع النشاط',saved:'تم حفظ أنواع النشاط – تظهر في المتجر خلال دقيقة',again:()=>paneTypes()})}
 const arN=s=>String(s??'').toLowerCase().replace(/[ً-ْـ]/g,'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const arT=s=>arN(s).split(' ').filter(w=>w.length>1&&!/^\d+$/.test(w)&&!['png','jpg','jpeg','webp','copy','new','folder'].includes(w)).map(w=>w.length>3&&w.startsWith('ال')?w.slice(2):w);
-function photoGuess(fname){const t=arT(fname.replace(/\.[a-z]+$/i,''));if(!t.length)return[];
+function photoGuess(fname){const base=fname.replace(/(\.[a-z]+)+$/i,'');const codes=latin(base).split(/[^A-Za-z0-9]+/).map(codeQ).filter(c=>c.length>=4);
+  const byCode=db.products.filter(p=>codes.some(c=>codeHit(p,c)));if(byCode.length)return byCode.slice(0,5);
+  const t=arT(base);if(!t.length)return[];
   return db.products.map(p=>{const pt=new Set(arT([p.name,p.name_en,p.sub,p.cat].join(' ')));let s=0;for(const w of t){if(pt.has(w))s+=2;else if([...pt].some(x=>x.length>2&&(x.includes(w)||w.includes(x))))s+=1}if(arN(p.name)&&arN(fname).includes(arN(p.name)))s+=3;return[s,p]}).filter(x=>x[0]>=2).sort((a,b)=>b[0]-a[0]||(!!a[1].img-!!b[1].img)).slice(0,5).map(x=>x[1])}
 let PH=[];
-function panePhotos(){const lab=p=>`${p.name} — ${p.cat||''}${p.sub?' / '+p.sub:''} #${p.id}`;const byLab=new Map(db.products.map(p=>[lab(p),p]));
+function panePhotos(){const lab=p=>{const c=[...new Set(p.vars.map(v=>v.sku).filter(Boolean))].slice(0,3).join('، ');return `${p.name} — ${p.cat||''}${p.sub?' / '+p.sub:''}${c?' · رمز '+c:''} #${p.id}`};const byLab=new Map(db.products.map(p=>[lab(p),p]));
   const done=PH.filter(x=>x.pid).length,noimg=db.products.filter(p=>!p.img).length;
   $('#pane').innerHTML=`<div class="kpis"><div class="kpi"><span class="kn">${db.products.length}</span><span>منتج</span></div><div class="kpi"><span class="kn">${noimg}</span><span>منتج بدون صورة</span></div><div class="kpi"><span class="kn">${PH.length}</span><span>صورة مختارة</span></div><div class="kpi"><span class="kn">${done}</span><span>صورة مربوطة بمنتج</span></div></div>
   <p class="muted" style="margin:0 0 10px">اختر عدة صور دفعة واحدة (أو اسحبها إلى هنا). يقترح النظام المنتج من اسم الملف، ويمكنك تغييره بالبحث بالاسم. عند الحفظ تُرفع الصور وتصبح الصورة الرئيسية للمنتج. المنتجات التي لديها صورة لا تُستبدل صورتها إلا إذا اخترت «استبدال».</p>
@@ -944,7 +951,7 @@ function panePhotos(){const lab=p=>`${p.name} — ${p.cat||''}${p.sub?' / '+p.su
   <div id="phGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px">${PH.map((x,i)=>{const p=x.pid&&db.products.find(q=>q.id===x.pid);
     return `<div style="background:#fff;border-radius:var(--r);padding:10px;box-shadow:0 1px 0 var(--line);${x.ok?'opacity:.55':''}"><img src="${x.data}" alt="" style="width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:8px">
     <div class="muted" dir="auto" style="font-size:12px;margin:6px 0;word-break:break-all;text-align:start">${esc(x.name)}</div>
-    ${x.ok?'<b style="color:var(--ok,green)">✓ حُفظت</b>':`<input list="phList" data-ph="${i}" placeholder="ابحث عن المنتج…" value="${p?esc(lab(p)):''}" style="width:100%;${p?'border-color:var(--navy);font-weight:600':''}">
+    ${x.ok?'<b style="color:var(--ok,green)">✓ حُفظت</b>':`<input list="phList" data-ph="${i}" placeholder="ابحث بالاسم أو الرمز…" value="${p?esc(lab(p)):''}" style="width:100%;${p?'border-color:var(--navy);font-weight:600':''}">
     ${x.sug.length?`<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px">${x.sug.map(s=>`<button class="phc ${s.id===x.pid?'on':''}" data-phs="${i}" data-pid="${esc(s.id)}">${esc(s.name)}${s.img?' 🖼':''}</button>`).join('')}</div>`:'<div class="muted" style="font-size:12px;margin-top:6px">لا يوجد اقتراح – ابحث بالاسم</div>'}
     ${p&&p.img?`<label style="display:flex;gap:6px;align-items:center;margin-top:6px;font-size:13px"><input type="checkbox" data-phr="${i}" ${x.rep?'checked':''}> استبدال الصورة الحالية <img src="${esc(p.img)}" alt="" style="width:32px;height:32px;object-fit:cover;border-radius:4px"></label>`:''}
     <button class="btn ghost" data-phx="${i}" style="margin-top:6px;font-size:12px">إزالة</button>`}</div>`}).join('')}</div>`;
