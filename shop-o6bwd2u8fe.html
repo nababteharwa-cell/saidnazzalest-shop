@@ -705,7 +705,7 @@ function editProduct(id,pre={}){
   const syncO=()=>{if(!p.opts)return;p.opts=p.opts.map((o,i)=>({name:$(`[data-on="${i}"]`).value.trim(),name_en:$(`[data-one="${i}"]`).value.trim(),values:$(`[data-ovs="${i}"]`).value.split(/[,،]/).map(x=>x.trim()).filter(Boolean)}))};
   const sync=()=>{syncO();p.sub=$('#fsub').value;{const c=catList().find(x=>x.name===$('#fc').value);p.cat_en=c?c.name_en:'';p.sub_en=((c&&c.subs)||[]).find(x=>x.name===p.sub)?.name_en||''};p.tags=$('#ftags').value.split(/[,،]/).map(x=>x.trim()).filter(Boolean);p.name_en=$('#fne').value;p.desc_en=$('#fde').value;p.name=$('#fn').value;p.cat=$('#fc').value;p.desc=$('#fd').value;p.unit=$('#fu').value;p.ask=$('#fa').checked;
     p.vars=p.vars.map((v,i)=>({...v,sku:$(`[data-vk="${i}"]`).value.trim()||undefined,label:$(`[data-vl="${i}"]`).value,price:+$(`[data-vp="${i}"]`).value||0,stock:$(`[data-vs="${i}"]`).value===''?null:+$(`[data-vs="${i}"]`).value}))};
-  document.querySelectorAll('[data-vimg]').forEach(x=>x.onchange=e=>{const f=e.target.files[0];if(!f)return;sync();shrink(f,700,d=>{p.vars[+x.dataset.vimg].img=d;draw()})});
+  document.querySelectorAll('[data-vimg]').forEach(x=>x.onchange=e=>{const f=e.target.files[0];if(!f)return;sync();shrink(f,1200,d=>{p.vars[+x.dataset.vimg].img=d;draw()})});
   $('#fc').onchange=()=>{sync();p.sub='';draw()};
   $('#addo')&&($('#addo').onclick=()=>{sync();(p.opts=p.opts||[]).push({name:'',name_en:'',values:[]});draw()});
   document.querySelectorAll('[data-ox]').forEach(b=>b.onclick=()=>{sync();p.opts.splice(+b.dataset.ox,1);if(!p.opts.length){delete p.opts;p.vars.forEach(v=>delete v.o)}draw()});
@@ -717,7 +717,7 @@ function editProduct(id,pre={}){
   $('#setallp').onclick=()=>{sync();const v=+$('#allp').value;if(!$('#allp').value)return;p.vars.forEach(x=>x.price=v);draw()};
   $('#addv').onclick=()=>{sync();p.vars.push({label:'',price:0,stock:null});draw()};
   document.querySelectorAll('[data-vx]').forEach(b=>b.onclick=()=>{sync();p.vars.splice(+b.dataset.vx,1);draw()});
-  $('#pimg').onchange=e=>{const f=e.target.files[0];if(!f)return;sync();const im=new Image();im.onload=()=>{const c=document.createElement('canvas'),s=Math.min(1,600/Math.max(im.width,im.height));c.width=im.width*s;c.height=im.height*s;c.getContext('2d').drawImage(im,0,0,c.width,c.height);p.img=c.toDataURL('image/jpeg',.8);URL.revokeObjectURL(im.src);draw()};im.src=URL.createObjectURL(f)};
+  $('#pimg').onchange=e=>{const f=e.target.files[0];if(!f)return;sync();shrink(f,1200,d=>{p.img=d;draw()})};
   $('#rmimg')&&($('#rmimg').onclick=()=>{sync();delete p.img;draw()});
   $('#del')&&($('#del').onclick=()=>{sync();confirmDel=true;draw()});$('#del0')&&($('#del0').onclick=()=>{sync();confirmDel=false;draw()});
   $('#del2')&&($('#del2').onclick=async()=>{const r=await sb.from('products').delete().eq('id',id);if(r.error)return fail('ما انحذف المنتج',r.error);db.products=db.products.filter(x=>x.id!==id);close();renderAdmin();toast('تم حذف المنتج')});
