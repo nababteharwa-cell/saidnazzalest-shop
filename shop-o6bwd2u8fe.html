@@ -167,6 +167,7 @@ textarea{min-height:76px}
 .kpi{background:#fff;border-radius:var(--r);padding:16px;box-shadow:0 1px 0 var(--line)}
 .kpi b{display:block;font-size:26px;color:var(--navy)}
 .phc{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:999px;padding:4px 10px;font-size:12.5px;min-height:30px;cursor:pointer}.phc.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.pcode{font-family:ui-monospace,Consolas,monospace;font-size:13px;white-space:nowrap}
 .kpi .kn{display:block;font-size:26px;font-weight:700;color:var(--navy)}
 .kpi span{font-size:14px;color:var(--mute)}
 table{width:100%;border-collapse:collapse;background:#fff;border-radius:var(--r);overflow:hidden}
@@ -651,11 +652,12 @@ function paneProducts(){
     groups.sort((a,b)=>{const i=order.indexOf(a.k),j=order.indexOf(b.k);return (i<0?999:i)-(j<0?999:j)});
     const row=p=>{const st=p.vars.map(v=>v.stock).filter(x=>x!=null);return `<tr class="${p.visible?'':'phid'}"><td><input type="checkbox" data-psel="${p.id}" ${psel.has(p.id)?'checked':''} aria-label="تحديد" style="width:20px;height:20px"></td><td><div class="mini">${pic(p)}</div></td>
      <td><b>${esc(p.name)}</b><div class="note">${pf.cat?'':esc(p.sub||'')+' · '}${p.vars.length} ${p.opts&&p.opts.length?'تركيبة':(p.vars.length>1?'أحجام':'نوع')}${p.date?` · <span class="oos">سعر ${p.date}</span>`:''}${p.visible?'':' · <b>مخفي</b>'}</div></td>
+     <td class="pcode">${(()=>{const c=[...new Set(p.vars.map(v=>String(v.sku||'').trim()).filter(Boolean))];return c.length?c.slice(0,3).map(x=>`<bdi>${esc(x)}</bdi>`).join('<br>')+(c.length>3?`<div class="note">+${c.length-3}</div>`:''):'<span class="note">—</span>'})()}</td>
      <td class="n">${priceOf(p)}</td><td class="n">${st.length?`<span class="${st.some(x=>x<10)?'oos':''}">${st.reduce((a,b)=>a+b,0)}</span>`:'—'}</td>
      <td><input type="checkbox" data-vis="${p.id}" ${p.visible?'checked':''} aria-label="ظاهر" style="width:22px;height:22px"></td>
      <td class="n"><button class="btn alt" data-ed="${p.id}" style="min-height:40px;padding:6px 12px">تعديل</button></td></tr>`};
     $('#plist').innerHTML=list.length?groups.map(g=>`<div class="pgroup"><div class="pgh"><label class="row" style="margin:0;color:var(--ink)"><input type="checkbox" data-pall="${esc(g.k)}" ${g.items.every(p=>psel.has(p.id))?'checked':''} style="width:20px;height:20px"><b>${esc(g.k)}</b></label><span class="note">${g.items.length} منتج</span></div>
-      <table class="stack"><thead><tr><th></th><th></th><th>المنتج</th><th>السعر</th><th>المخزون</th><th>ظاهر</th><th></th></tr></thead><tbody>${g.items.map(row).join('')}</tbody></table></div>`).join('')+(all.length>300?`<p class="note">يظهر أول 300 من ${all.length} – اختر قسم من القائمة أو ابحث.</p>`:''):'<div class="empty">ما في منتجات بهالاختيار.</div>';
+      <table class="stack"><thead><tr><th></th><th></th><th>المنتج</th><th>الرمز</th><th>السعر</th><th>المخزون</th><th>ظاهر</th><th></th></tr></thead><tbody>${g.items.map(row).join('')}</tbody></table></div>`).join('')+(all.length>300?`<p class="note">يظهر أول 300 من ${all.length} – اختر قسم من القائمة أو ابحث.</p>`:''):'<div class="empty">ما في منتجات بهالاختيار.</div>';
     const sel=[...psel].filter(id=>P.some(p=>p.id===id));
     $('#bulk').innerHTML=sel.length?`<div class="bulkbar"><b>${sel.length} محدد</b>
       <select id="bmc" aria-label="القسم">${cats.map(c=>`<option>${esc(c.name)}</option>`).join('')}</select><select id="bms" aria-label="القسم الفرعي"></select><button class="btn gold" id="bmove">نقل</button>
