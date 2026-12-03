@@ -20,7 +20,8 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const TAG_EN = { 'عيد': 'Eid', 'رمضان': 'Ramadan', 'تخرج': 'Graduation', 'مواليد وأطفال': 'Baby & kids', 'أعراس وخطوبة': 'Weddings' };
 const inStock = v => v.stock == null || v.stock > 0;
 const avail = p => p.ask || (p.vars || []).some(inStock);
-const imgOf = p => p.img || ((p.vars || []).find(v => v.img) || {}).img || '';
+const galOf = p => (Array.isArray(p.gal) ? p.gal : []).filter(g => g && g.img);
+const imgOf = p => p.img || ((p.vars || []).find(v => v.img) || {}).img || (galOf(p)[0] || {}).img || '';
 const abs = u => !u ? '' : /^https?:/.test(u) ? u : ORIGIN + '/' + String(u).replace(/^\//, '');
 const num = n => (Number.isInteger(+n) ? String(+n) : (+n).toFixed(3));
 
@@ -138,12 +139,12 @@ function build(cat, q) {
       if (imgOf(p)) image = abs(imgOf(p));
       const items = [home]; if (c) items.push([cn(c), P.cat(c)]); if (c && sx) items.push([cn(sx), P.cat(c, sx)]); items.push([nm(p), here]);
       const sizes = p.vars.length > 1 ? `<ul>${p.vars.map(v => `<li>${esc(v.label)}${p.ask ? '' : ' — ' + num(vPrice(p, v)) + ' ' + cur}${inStock(v) ? '' : ' (' + (en ? 'sold out' : 'نفد') + ')'}</li>`).join('')}</ul>` : '';
-      body = `${crumbs(items)}<article class="pview"><div class="thumb">${imgOf(p) ? `<img src="${esc(imgOf(p))}" alt="${esc(nm(p))}">` : ''}</div><div><h1>${esc(nm(p))}</h1><p class="price">${esc(priceTxt(p))}</p>${avail(p) ? '' : `<p class="oos">${en ? 'Sold out' : 'نفدت الكمية'}</p>`}${d ? `<p>${esc(d)}</p>` : ''}${p.unit ? `<p class="note">${en ? 'Unit' : 'الوحدة'}: ${esc(p.unit)}</p>` : ''}${sizes}</div></article>`;
+      body = `${crumbs(items)}<article class="pview"><div><div class="thumb">${imgOf(p) ? `<img src="${esc(imgOf(p))}" alt="${esc(nm(p))}">` : ''}</div>${galOf(p).length ? `<div class="gthumbs" style="padding:8px 0 0">${galOf(p).map(g => { const gl = en ? (g.label_en || g.label || '') : (g.label || ''); return `<span class="gt"><img src="${esc(g.img)}" alt="${esc(nm(p) + (gl ? ' – ' + gl : ''))}" loading="lazy"></span>`; }).join('')}</div>` : ''}</div><div><h1>${esc(nm(p))}</h1><p class="price">${esc(priceTxt(p))}</p>${avail(p) ? '' : `<p class="oos">${en ? 'Sold out' : 'نفدت الكمية'}</p>`}${d ? `<p>${esc(d)}</p>` : ''}${p.unit ? `<p class="note">${en ? 'Unit' : 'الوحدة'}: ${esc(p.unit)}</p>` : ''}${sizes}</div></article>`;
       const prices = p.vars.map(v => vPrice(p, v)).filter(x => x > 0);
       const offer = p.ask || !prices.length ? undefined : (Math.min(...prices) === Math.max(...prices)
         ? { '@type': 'Offer', price: num(prices[0]), priceCurrency: 'JOD', availability: 'https://schema.org/' + (avail(p) ? 'InStock' : 'OutOfStock'), url: ORIGIN + L(here), seller: { '@type': 'Organization', name: store } }
         : { '@type': 'AggregateOffer', lowPrice: num(Math.min(...prices)), highPrice: num(Math.max(...prices)), offerCount: p.vars.length, priceCurrency: 'JOD', availability: 'https://schema.org/' + (avail(p) ? 'InStock' : 'OutOfStock'), url: ORIGIN + L(here) });
-      ld.push(crumbLd(items), { '@type': 'Product', name: nm(p), description: d || undefined, image: imgOf(p) ? abs(imgOf(p)) : undefined, sku: (p.vars.find(v => v.sku) || {}).sku || undefined, category: c ? cn(c) : undefined, offers: offer });
+      ld.push(crumbLd(items), { '@type': 'Product', name: nm(p), description: d || undefined, image: imgOf(p) ? [...new Set([imgOf(p), ...galOf(p).map(g => g.img)])].map(abs) : undefined, sku: (p.vars.find(v => v.sku) || {}).sku || undefined, category: c ? cn(c) : undefined, offers: offer });
     }
   } else status = 404;
 
