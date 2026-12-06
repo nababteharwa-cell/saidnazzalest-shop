@@ -1,16 +1,74 @@
--- 17) Extra product photos (shapes / colours with the same code) and the customer's choice.
--- Run once in Supabase → SQL Editor, after 16-seasonal-offers.sql.
+-- 17) Extra product photos: other angles, and shapes / colours the customer chooses (each may have its own sub code).
+-- Run in Supabase → SQL Editor, after 16-seasonal-offers.sql. Safe to run again (it only replaces functions).
 --
--- A product can have extra photos in data.gal: [{img, label, label_en}].
--- When data.galPick is true the customer must choose one named photo (e.g. the shape or colour);
--- the order line then shows it after the size, e.g. «قطعة – قلب», and keeps 'g' (photo number) and 'pick' (its name).
--- Stock is unchanged: all shapes share the size's code and quantity.
+-- data.gal: [{img, kind, label, label_en, sku}]
+--   kind 'angle' – another photo of the same product (no choice)
+--   kind 'opt'   – a shape / colour the customer must choose (label required); older photos without kind count as 'opt' when named.
+--   sku          – optional sub code of that shape / colour in the stock system. When set, the order takes stock from
+--                  that sub code and the order line carries it; the shop shows that shape as sold out on its own.
+--                  Without a sub code the shape shares the size's code and quantity.
+-- The order line shows the choice after the size, e.g. «قطعة – قلب», and keeps 'g' (photo number) and 'pick' (its name).
+
+create or replace function public.gal_is_opt(g jsonb) returns boolean
+language sql immutable as $$
+  select coalesce(g->>'img', '') <> '' and coalesce(trim(g->>'label'), '') <> ''
+         and coalesce(g->>'kind', 'opt') = 'opt';
+$$;
+
+-- stock of each size, and now of each shape / colour that has its own sub code
+create or replace function public.web_stock_fix(d jsonb) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare out jsonb := '[]'::jsonb; v jsonb; q numeric; pr numeric; mk numeric;
+begin
+  if d->'vars' is null or jsonb_typeof(d->'vars') <> 'array' then return d; end if;
+  select coalesce(nullif(data->>'markup','')::numeric, 0) into mk from settings where id = 1;
+  mk := coalesce(mk, 0);
+  for v in select value from jsonb_array_elements(d->'vars') loop
+    q := null; pr := null;
+    if coalesce(v->>'sku','') <> '' then
+      select greatest(floor(i.qty), 0), i.price into q, pr from inv_items i
+       where i.barcode = trim(v->>'sku') or i.code = trim(v->>'sku')
+       order by (i.barcode = trim(v->>'sku')) desc limit 1;   -- a barcode match wins over a Trust code
+    end if;
+    if q is not null then
+      v := jsonb_set(v, '{stock}', to_jsonb(q));
+      if pr is not null and pr > 0 then v := jsonb_set(v, '{price}', to_jsonb(public.round5(pr * (1 + mk / 100)))); end if;
+    end if;
+    out := out || jsonb_build_array(v);
+  end loop;
+  d := jsonb_set(d, '{vars}', out);
+  if jsonb_typeof(d->'gal') = 'array' then
+    out := '[]'::jsonb;
+    for v in select value from jsonb_array_elements(d->'gal') loop
+      q := null;
+      if coalesce(trim(v->>'sku'), '') <> '' then
+        select greatest(floor(i.qty), 0) into q from inv_items i
+         where i.barcode = trim(v->>'sku') or i.code = trim(v->>'sku')
+         order by (i.barcode = trim(v->>'sku')) desc limit 1;
+      end if;
+      v := case when q is null then v - 'stock' else jsonb_set(v, '{stock}', to_jsonb(q)) end;
+      out := out || jsonb_build_array(v);
+    end loop;
+    d := jsonb_set(d, '{gal}', out);
+  end if;
+  return d;
+end $$;
+
+-- a stock change on a sub code refreshes the products that use it
+create or replace function public.inv_sync_web(it public.inv_items) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  update products set updated_at = now(), data = data
+   where exists (select 1 from jsonb_array_elements(data->'vars') v where trim(v->>'sku') in (it.barcode, it.code))
+      or (jsonb_typeof(data->'gal') = 'array'
+          and exists (select 1 from jsonb_array_elements(data->'gal') g where trim(g->>'sku') in (it.barcode, it.code)));
+end $$;
 
 create or replace function public.place_order(payload jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
   s jsonb; z jsonb; it jsonb; p jsonb; v jsonb;
-  pid text; vi int; q int; gi int; g jsonb; pk text; price numeric; was numeric; off numeric; stock numeric; inv bigint; iq numeric; bp numeric; mk numeric;
+  pid text; vi int; q int; gi int; g jsonb; pk text; gsku text; price numeric; was numeric; off numeric; stock numeric; inv bigint; iq numeric; bp numeric; mk numeric;
   lines jsonb := '[]'::jsonb; subtotal numeric := 0; fee numeric := 0;
   intl boolean; free_over numeric; c jsonb; new_code text;
 begin
@@ -44,13 +102,14 @@ begin
     if v is null then raise exception 'bad_variant:%', pid; end if;
     -- chosen photo (shape / colour) from the product's extra photos
     gi := null; pk := null;
+    gsku := null;
     if coalesce(it->>'g', '') ~ '^\d+$' then
       gi := (it->>'g')::int; g := p->'gal'->gi;
-      if g is null or coalesce(trim(g->>'label'), '') = '' then raise exception 'bad_variant:%', pid; end if;
+      if g is null or not public.gal_is_opt(g) then raise exception 'bad_variant:%', pid; end if;
       pk := left(trim(g->>'label'), 80);
-    elsif coalesce((p->>'galPick')::boolean, false)
-          and exists (select 1 from jsonb_array_elements(case when jsonb_typeof(p->'gal') = 'array' then p->'gal' else '[]'::jsonb end) x
-                       where coalesce(trim(x->>'label'), '') <> '') then
+      gsku := nullif(trim(coalesce(g->>'sku', '')), '');
+    elsif exists (select 1 from jsonb_array_elements(case when jsonb_typeof(p->'gal') = 'array' then p->'gal' else '[]'::jsonb end) x
+                   where public.gal_is_opt(x.value)) then
       raise exception 'pick_needed:%', pid;
     end if;
     price := (v->>'price')::numeric;
@@ -58,14 +117,16 @@ begin
     off := public.shop_offer(p, s);
     was := price;
     if off > 0 then price := round(price * (1 - off / 100), 3); end if;
-    inv := public.inv_item_for_sku(v->>'sku');
+    inv := null;
+    if gsku is not null then inv := public.inv_item_for_sku(gsku); end if;      -- the shape's own sub code
+    if inv is null then inv := public.inv_item_for_sku(v->>'sku'); gsku := null; end if;
     if inv is not null then
       select i.qty, i.price into iq, bp from inv_items i where i.id = inv for update;
       if floor(iq) < q then raise exception 'out_of_stock:%', pid; end if;
       insert into inv_moves (item_id, delta, kind, channel, ref, unit_price, by_name)
       values (inv, -q, 'online_sale', 'website', new_code, price, 'website');
     else
-      bp := null;
+      bp := null; gsku := null;
       stock := nullif(v->>'stock','')::numeric;
       if stock is not null then
         if stock < q then raise exception 'out_of_stock:%', pid; end if;
@@ -73,7 +134,7 @@ begin
       end if;
     end if;
     subtotal := subtotal + price * q;
-    lines := lines || (jsonb_build_object('pid', pid, 'vi', vi, 'sku', v->>'sku', 'inv', inv, 'name', p->>'name', 'v', concat_ws(' – ', v->>'label', pk), 'price', price, 'base', bp, 'q', q)
+    lines := lines || (jsonb_build_object('pid', pid, 'vi', vi, 'sku', coalesce(gsku, v->>'sku'), 'inv', inv, 'name', p->>'name', 'v', concat_ws(' – ', v->>'label', pk), 'price', price, 'base', bp, 'q', q)
              || case when off > 0 then jsonb_build_object('was', was, 'off', off) else '{}'::jsonb end
              || case when pk is not null then jsonb_build_object('g', gi, 'pick', pk) else '{}'::jsonb end);
   end loop;
@@ -115,3 +176,6 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.shop_catalog() from public;
 grant execute on function public.shop_catalog() to anon, authenticated;
+
+-- refresh stock on products that already use sub codes
+update products set data = data where jsonb_typeof(data->'gal') = 'array';

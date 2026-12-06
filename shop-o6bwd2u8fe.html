@@ -170,7 +170,7 @@ textarea{min-height:76px}
 .pcode{font-family:ui-monospace,Consolas,monospace;font-size:13px;white-space:nowrap}
 .gthumbs{display:flex;gap:6px;overflow-x:auto;padding:8px 16px 0;scrollbar-width:thin}.gt{flex:0 0 64px;height:64px;padding:2px;border:2px solid var(--line);border-radius:8px;background:#fff;cursor:pointer}.gt.on{border-color:var(--navy)}.gt img{width:100%;height:100%;object-fit:contain;display:block}
 .gcap{position:absolute;bottom:8px;inset-inline-start:8px;background:rgba(255,255,255,.92);border-radius:99px;padding:2px 10px;font-size:13px;font-weight:600}
-.galed{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:8px 0}.galed>div{border:1px solid var(--line);border-radius:8px;padding:6px;background:#fff}.galed img{width:100%;aspect-ratio:1;object-fit:contain;display:block}.galed input{margin-top:4px;min-height:36px;font-size:14px}.galed .row{gap:4px;margin-top:4px}.galed .row button{min-height:32px;padding:2px 8px;font-size:12px}
+.galed{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:8px 0}.galed>div{border:1px solid var(--line);border-radius:8px;padding:6px;background:#fff}.galed img{width:100%;aspect-ratio:1;object-fit:contain;display:block}.galed select{margin-top:4px;min-height:36px;font-size:14px;width:100%}.galed .gopt{border-color:var(--navy)}.galed input{margin-top:4px;min-height:36px;font-size:14px}.galed .row{gap:4px;margin-top:4px}.galed .row button{min-height:32px;padding:2px 8px;font-size:12px}
 .kpi .kn{display:block;font-size:26px;font-weight:700;color:var(--navy)}
 .kpi span{font-size:14px;color:var(--mute)}
 table{width:100%;border-collapse:collapse;background:#fff;border-radius:var(--r);overflow:hidden}
@@ -275,8 +275,9 @@ async function fetchCat(fresh){
   return{settings:st.data?st.data.data:null,products:pr.data.map(x=>x.data).filter(x=>x.visible!==false)}}
 function applyCat(c){if(c.settings)db.settings=c.settings;db.products=c.products.map(fixP);
   cart=cart.filter(c=>{const x=db.products.find(p=>p.id===c.pid);if(!x||x.ask||!x.visible)return false;
-    if(c.label!=null&&(!x.vars[c.vi]||x.vars[c.vi].label!==c.label)){const k=x.vars.findIndex(v=>v.label===c.label);if(k<0)return false;c.vi=k;c.k=x.id+'|'+k}
-    const v=x.vars[c.vi];if(!v)return false;if(c.label==null)c.label=v.label;c.q=Math.min(c.q,maxQ(v));return c.q>0});keepCart()}
+    if(c.label!=null&&(!x.vars[c.vi]||x.vars[c.vi].label!==c.label)){const k=x.vars.findIndex(v=>v.label===c.label);if(k<0)return false;c.vi=k;c.k=x.id+'|'+k+(c.g!=null?'|g'+c.g:'')}
+    if(c.g!=null&&!isOpt(galOf(x)[c.g]))return false;
+    const v=x.vars[c.vi];if(!v)return false;if(c.label==null)c.label=v.label;c.q=Math.min(c.q,gMax(v,c.g!=null?galOf(x)[c.g]:null));return c.q>0});keepCart()}
 async function loadShop(fresh){
   if(!sb){$('#app').innerHTML='<div class="empty">الموقع غير مربوط بقاعدة البيانات بعد (config.js).</div>';return false}
   const cached=fresh?null:readCat();
@@ -313,7 +314,8 @@ const latin=s=>String(s??'').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632).replace
 // product codes (sku / barcode): typed with or without leading zeros, Arabic or Latin digits
 const codeN=s=>latin(s).trim().toLowerCase().replace(/[\s\-\/._]+/g,'').replace(/^0+(?=\d)/,'');
 const codeQ=s=>{const c=codeN(s);return /^[a-z0-9]{3,}$/.test(c)&&/\d/.test(c)?c:''};
-const codeHit=(p,c,pre)=>!!c&&(p.vars||[]).some(v=>{const k=codeN(v.sku||'');return k&&(k===c||(pre&&c.length>=4&&k.startsWith(c)))});
+const codesOf=p=>[...(p.vars||[]).map(v=>v.sku),...(Array.isArray(p.gal)?p.gal:[]).map(g=>g&&g.sku)].map(x=>String(x||'').trim()).filter(Boolean);
+const codeHit=(p,c,pre)=>!!c&&codesOf(p).some(x=>{const k=codeN(x);return k&&(k===c||(pre&&c.length>=4&&k.startsWith(c)))});
 const norm=s=>latin(s).toLowerCase().replace(/[\u064B-\u0652\u0640]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/ؤ/g,'و').replace(/ئ/g,'ي');
 const maxQ=v=>v.stock==null?Infinity:Math.max(0,+v.stock);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -345,7 +347,10 @@ const ICON={
 // extra photos (shapes / colours with the same code): p.gal=[{img,label,label_en}], p.galPick = the customer chooses one
 const galOf=p=>Array.isArray(p.gal)?p.gal:[];
 const gLab=g=>g?(en()?(g.label_en||trW(g.label||'')):(g.label||'')):'';
-const galPickOn=p=>!!(p.galPick&&db.settings&&db.settings.galReady&&galOf(p).some(g=>g&&g.img&&String(g.label||'').trim()));
+// kind 'angle' = another photo of the product; kind 'opt' (or a named photo without kind) = a shape / colour the customer chooses, optionally with its own sub code (sku)
+const isOpt=g=>!!(g&&g.img&&String(g.label||'').trim()&&(g.kind||'opt')==='opt');
+const galPickOn=p=>!!(db.settings&&db.settings.galReady&&galOf(p).some(isOpt));
+const gMax=(v,g)=>g&&String(g.sku||'').trim()&&g.stock!=null?Math.max(0,+g.stock):maxQ(v);   // a shape with its own sub code has its own stock
 const img1=p=>p.img||((p.vars||[]).find(v=>v.img)||{}).img||(galOf(p).find(g=>g&&g.img)||{}).img||'';
 const pic=p=>img1(p)?`<img src="${img1(p)}" alt="" loading="lazy" decoding="async">`:`<svg viewBox="0 0 120 120" aria-hidden="true">${ICON[p.kind]||ICON.box}</svg>`;
 const offOf=p=>p.ask?0:RT.offFor(db.settings,p);const vPrice=(p,v)=>RT.offPrice(+v.price,offOf(p));
@@ -504,7 +509,8 @@ function openProduct(id){
   const G=galOf(p),pickG=galPickOn(p);let gi=null,si=-1;   // gi: chosen photo (when the customer must pick), si: photo shown (-1 = main)
   const draw=()=>{const v=p.vars[vi];const mainImg=v.img||img1(p);const shown=si>=0&&G[si]?G[si].img:mainImg;
   const gal=G.length?`<div class="gthumbs">${mainImg?`<button type="button" class="gt ${si<0?'on':''}" data-gs="-1" aria-label="${en()?'Main photo':'الصورة الرئيسية'}"><img src="${mainImg}" alt=""></button>`:''}${G.map((g,i)=>g&&g.img?`<button type="button" class="gt ${si===i?'on':''}" data-gs="${i}" aria-label="${esc(gLab(g)||String(i+1))}"><img src="${g.img}" alt="" loading="lazy"></button>`:'').join('')}</div>`:'';
-  const pickRow=pickG?`<label>${esc(en()?(p.galName_en||trW(p.galName||'')||'Choose the shape / colour'):(p.galName||'اختر الشكل / اللون'))}</label><div class="row optrow">${G.map((g,i)=>g&&g.img&&String(g.label||'').trim()?`<button type="button" class="ochip ${gi===i?'on':''}" data-gp="${i}" aria-pressed="${gi===i}">${esc(gLab(g))}</button>`:'').join('')}</div>`:'';
+  const pickRow=pickG?`<label>${esc(en()?(p.galName_en||trW(p.galName||'')||'Choose the shape / colour'):(p.galName||'اختر الشكل / اللون'))}</label><div class="row optrow">${G.map((g,i)=>isOpt(g)?`<button type="button" class="ochip ${gi===i?'on':''}" data-gp="${i}" aria-pressed="${gi===i}" ${gMax(v,g)>0?'':'disabled'}>${esc(gLab(g))}${gMax(v,g)>0?'':` <small>(${en()?'sold out':'نفدت'})</small>`}</button>`:'').join('')}</div>`:'';
+  const vmax=gMax(v,gi!=null?G[gi]:null);
   $('#modal').innerHTML=`<div class="dh"><h2>${esc(pn(p))}</h2><button class="x" data-close aria-label="×">×</button></div>
   <div class="thumb" style="aspect-ratio:4/3">${shown?`<img src="${shown}" alt="">`:pic(p)}${si>=0&&G[si]&&gLab(G[si])?`<span class="gcap">${esc(gLab(G[si]))}</span>`:''}</div>${gal}<div class="db">
   <p style="margin-top:0">${esc(pd(p))}</p><p class="note">${t('unit')}: ${esc(trW(p.unit))}</p>
@@ -513,17 +519,17 @@ function openProduct(id){
   `${pickRow}<div class="row" style="justify-content:space-between;margin-top:14px"><b class="price" style="font-size:22px">${offOf(p)?`<s class="was">${fmt(v.price*q)}</s> `:''}${fmt(vPrice(p,v)*q)}</b>
   <div class="qty"><button id="qm" aria-label="-">−</button><span>${q}</span><button id="qp" aria-label="+">+</button></div></div>
   ${v.stock!=null&&v.stock<10?`<p class="note">${t('left')} ${v.stock} ${t('leftE')}</p>`:''}
-  <button class="btn" id="add" style="width:100%;margin-top:12px" ${inStock(v)?'':'disabled'}>${pickG&&gi==null?(en()?(p.galName_en||'Choose the shape / colour')+' first':(p.galName||'اختر الشكل / اللون')+' أولاً'):t('add')}</button>
+  <button class="btn" id="add" style="width:100%;margin-top:12px" ${inStock(v)&&vmax>0?'':'disabled'}>${pickG&&gi==null?(en()?(p.galName_en||'Choose the shape / colour')+' first':(p.galName||'اختر الشكل / اللون')+' أولاً'):t('add')}</button>
   <button type="button" class="linkish" id="pquote" style="margin-top:10px">${en()?'Large quantity or custom printing? Request a quotation':'كمية كبيرة أو طباعة خاصة؟ اطلب عرض سعر'}</button>`}</div>`;
   $('#vsel')?.addEventListener('change',e=>{vi=+e.target.value;q=1;draw()});
-  document.querySelectorAll('[data-gs]').forEach(b=>b.onclick=()=>{si=+b.dataset.gs;if(pickG&&si>=0&&String((G[si]||{}).label||'').trim())gi=si;draw()});
-  document.querySelectorAll('[data-gp]').forEach(b=>b.onclick=()=>{gi=+b.dataset.gp;si=gi;draw()});
+  document.querySelectorAll('[data-gs]').forEach(b=>b.onclick=()=>{si=+b.dataset.gs;if(pickG&&si>=0&&isOpt(G[si])&&gMax(p.vars[vi],G[si])>0){gi=si;q=Math.min(q,Math.max(1,gMax(p.vars[vi],G[gi])))}draw()});
+  document.querySelectorAll('[data-gp]').forEach(b=>b.onclick=()=>{gi=+b.dataset.gp;si=gi;q=Math.min(q,Math.max(1,gMax(p.vars[vi],G[gi])));draw()});
   document.querySelectorAll('[data-ov]').forEach(b=>b.onclick=()=>{const oi=+b.dataset.ov,val=b.dataset.val;const want=[...(v.o||[])];want[oi]=val;
     let k=p.vars.findIndex(x=>x.o&&x.o.every((y,i)=>y===want[i]));if(k<0)k=p.vars.findIndex(x=>x.o&&x.o[oi]===val&&inStock(x));if(k<0)k=p.vars.findIndex(x=>x.o&&x.o[oi]===val);if(k>=0){vi=k;q=1;draw()}});
   $('#qm')?.addEventListener('click',()=>{q=Math.max(1,q-1);draw()});
-  $('#qp')?.addEventListener('click',()=>{if(v.stock==null||q<v.stock)q++;draw()});
+  $('#qp')?.addEventListener('click',()=>{if(q<gMax(v,gi!=null?G[gi]:null))q++;draw()});
   $('#add')?.addEventListener('click',()=>{if(pickG&&gi==null){toast(en()?'Please choose the shape / colour':'اختر الشكل / اللون من فضلك');document.querySelector('[data-gp]')?.focus();return}
-    const k=p.id+'|'+vi+(pickG?'|g'+gi:'');const ex=cart.find(c=>c.k===k);const mx=maxQ(v)-cart.filter(c=>c.pid===p.id&&c.vi===vi&&c.k!==k).reduce((a,c)=>a+c.q,0);
+    const k=p.id+'|'+vi+(pickG?'|g'+gi:'');const ex=cart.find(c=>c.k===k);const gg=gi!=null?G[gi]:null,own=gg&&String(gg.sku||'').trim()&&gg.stock!=null;const mx=own?gMax(v,gg):maxQ(v)-cart.filter(c=>c.pid===p.id&&c.vi===vi&&c.k!==k&&!(c.g!=null&&String((G[c.g]||{}).sku||'').trim())).reduce((a,c)=>a+c.q,0);
     if(ex&&ex.q+q>mx){ex.q=mx;keepCart();updCount();close();return toast(t('maxIn')+' '+mx)}ex?ex.q+=q:cart.push({k,pid:p.id,vi,q,label:v.label,...(pickG?{g:gi}:{})});keepCart();updCount();close();toast(t('added'))});
   $('#pquote')?.addEventListener('click',()=>{const one=[{p,v,q:Math.max(q,1),vi,vl:trW(v.label)+(gi!=null&&G[gi]?' – '+gLab(G[gi]):'')}];close(true);quoteForm(one,true);show('#cart')});};
   draw();show('#modal');
@@ -650,7 +656,7 @@ function paneProducts(){
   const FL={hidden:['مخفية',p=>!p.visible],ask:['سعر عند الطلب',p=>p.ask],old:['سعر قديم',p=>!!p.date],noimg:['بدون صورة',p=>!(p.img||p.vars.some(v=>v.img))],low:['كمية قليلة',p=>p.vars.some(v=>v.stock!=null&&v.stock<10)]};
   const known=new Set(cats.map(c=>c.name));const orphan=P.filter(p=>!known.has(p.cat));
   const inCat=(p,c,sb)=>(c==='__none'?!known.has(p.cat):(!c||p.cat===c))&&(!sb||(sb==='__none'?!p.sub:p.sub===sb));
-  const match=p=>inCat(p,pf.cat,pf.sub)&&(!pf.flt||FL[pf.flt][1](p))&&(!pf.q||norm(p.name+' '+(p.name_en||'')+' '+p.id+' '+p.vars.map(v=>v.sku||'').join(' ')).includes(norm(pf.q))||codeHit(p,codeQ(pf.q),true));
+  const match=p=>inCat(p,pf.cat,pf.sub)&&(!pf.flt||FL[pf.flt][1](p))&&(!pf.q||norm(p.name+' '+(p.name_en||'')+' '+p.id+' '+codesOf(p).join(' ')).includes(norm(pf.q))||codeHit(p,codeQ(pf.q),true));
   const side=`<nav class="pside"><button class="pcat ${!pf.cat?'on':''}" data-pc="">كل المنتجات <span>${P.length}</span></button>
    ${cats.map(c=>`<button class="pcat ${pf.cat===c.name&&!pf.sub?'on':''}" data-pc="${esc(c.name)}">${esc(c.name)} <span>${P.filter(p=>p.cat===c.name).length}</span></button>
    ${pf.cat===c.name?`<div class="psubs">${(c.subs||[]).map(x=>`<button class="psub ${pf.sub===x.name?'on':''}" data-pc="${esc(c.name)}" data-ps="${esc(x.name)}">${esc(x.name)} <span>${P.filter(p=>p.cat===c.name&&p.sub===x.name).length}</span></button>`).join('')}${P.some(p=>p.cat===c.name&&!p.sub)?`<button class="psub ${pf.sub==='__none'?'on':''}" data-pc="${esc(c.name)}" data-ps="__none">بدون قسم فرعي <span>${P.filter(p=>p.cat===c.name&&!p.sub).length}</span></button>`:''}</div>`:''}`).join('')}
@@ -666,7 +672,7 @@ function paneProducts(){
     groups.sort((a,b)=>{const i=order.indexOf(a.k),j=order.indexOf(b.k);return (i<0?999:i)-(j<0?999:j)});
     const row=p=>{const st=p.vars.map(v=>v.stock).filter(x=>x!=null);return `<tr class="${p.visible?'':'phid'}"><td><input type="checkbox" data-psel="${p.id}" ${psel.has(p.id)?'checked':''} aria-label="تحديد" style="width:20px;height:20px"></td><td><div class="mini">${pic(p)}</div></td>
      <td><b>${esc(p.name)}</b><div class="note">${pf.cat?'':esc(p.sub||'')+' · '}${p.vars.length} ${p.opts&&p.opts.length?'تركيبة':(p.vars.length>1?'أحجام':'نوع')}${p.date?` · <span class="oos">سعر ${p.date}</span>`:''}${p.visible?'':' · <b>مخفي</b>'}</div></td>
-     <td class="pcode">${(()=>{const c=[...new Set(p.vars.map(v=>String(v.sku||'').trim()).filter(Boolean))];return c.length?c.slice(0,3).map(x=>`<bdi>${esc(x)}</bdi>`).join('<br>')+(c.length>3?`<div class="note">+${c.length-3}</div>`:''):'<span class="note">—</span>'})()}</td>
+     <td class="pcode">${(()=>{const c=[...new Set(codesOf(p))];return c.length?c.slice(0,3).map(x=>`<bdi>${esc(x)}</bdi>`).join('<br>')+(c.length>3?`<div class="note">+${c.length-3}</div>`:''):'<span class="note">—</span>'})()}</td>
      <td class="n">${priceOf(p)}</td><td class="n">${st.length?`<span class="${st.some(x=>x<10)?'oos':''}">${st.reduce((a,b)=>a+b,0)}</span>`:'—'}</td>
      <td><input type="checkbox" data-vis="${p.id}" ${p.visible?'checked':''} aria-label="ظاهر" style="width:22px;height:22px"></td>
      <td class="n"><button class="btn alt" data-ed="${p.id}" style="min-height:40px;padding:6px 12px">تعديل</button></td></tr>`};
@@ -698,13 +704,12 @@ function editProduct(id,pre={}){
   const draw=()=>{
   $('#modal').innerHTML=`<div class="dh"><h2>${id?'تعديل منتج':'منتج جديد'}</h2><button class="x" data-close aria-label="إغلاق">×</button></div><form class="db" id="pf">
   <div class="row"><div class="mini" style="width:90px;height:90px">${pic(p)}</div><div><label for="pimg" style="margin-top:0">صورة المنتج</label><input id="pimg" type="file" accept="image/*">${p.img?'<button type="button" class="btn alt" id="rmimg" style="min-height:36px;padding:4px 10px;margin-top:6px">إزالة الصورة</button>':''}</div></div>
-  <div class="kpi" style="margin-top:14px;box-shadow:0 0 0 1px var(--line)"><b style="font-size:16px;color:var(--ink)">صور إضافية – أشكال أو ألوان بنفس الرمز (اختياري)</b>
-  <p class="note" style="margin:4px 0 0">أضف صورة لكل شكل أو لون، واكتب اسمه (مثلاً: قلب، نجمة، أحمر). تظهر الصور في صفحة المنتج تحت الصورة الرئيسية، وتبقى الكمية والرمز والسعر كما هي في الأحجام.</p>
-  ${(p.gal||[]).length?`<div class="galed">${p.gal.map((g,i)=>`<div><img src="${g.img}" alt=""><input type="text" data-gl="${i}" value="${esc(g.label||'')}" placeholder="الاسم (قلب، أحمر…)" aria-label="اسم الصورة"><input type="text" dir="ltr" data-gle="${i}" value="${esc(g.label_en||'')}" placeholder="English" aria-label="English"><div class="row">${i?`<button type="button" class="btn alt" data-gu="${i}" aria-label="تقديم">→</button>`:''}<button type="button" class="btn alt" data-gm="${i}">اجعلها الرئيسية</button><button type="button" class="btn alt" data-gx="${i}" style="color:var(--bad)" aria-label="حذف">×</button></div></div>`).join('')}</div>`:''}
+  <div class="kpi" style="margin-top:14px;box-shadow:0 0 0 1px var(--line)"><b style="font-size:16px;color:var(--ink)">صور إضافية (اختياري)</b>
+  <p class="note" style="margin:4px 0 0">لكل صورة اختاري نوعها:<br>• <b>زاوية أخرى</b>: صورة للمنتج نفسه من زاوية مختلفة، تظهر للزبون فقط.<br>• <b>شكل أو لون</b>: يختار الزبون واحداً منها عند الطلب. اكتبي اسمه، وإن كان له رمز فرعي في نظام المخزون اكتبيه ليُخصم المخزون منه ويظهر في الطلب. بدون رمز فرعي يُخصم من رمز الحجم.</p>
+  ${(p.gal||[]).length?`<div class="galed">${p.gal.map((g,i)=>{const o=(g.kind||(String(g.label||'').trim()?'opt':'angle'))==='opt';return `<div class="${o?'gopt':''}"><img src="${g.img}" alt=""><select data-gk="${i}" aria-label="نوع الصورة"><option value="angle" ${o?'':'selected'}>زاوية أخرى</option><option value="opt" ${o?'selected':''}>شكل أو لون</option></select>${o?`<input type="text" data-gl="${i}" value="${esc(g.label||'')}" placeholder="الاسم (قلب، أحمر…)" aria-label="اسم الشكل أو اللون"><input type="text" dir="ltr" data-gle="${i}" value="${esc(g.label_en||'')}" placeholder="English" aria-label="English"><input type="text" dir="ltr" data-gsk="${i}" value="${esc(g.sku||'')}" placeholder="الرمز الفرعي (اختياري)" aria-label="الرمز الفرعي">${g.stock!=null&&String(g.sku||'').trim()?`<div class="note">المخزون: ${g.stock}</div>`:''}`:''}<div class="row">${i?`<button type="button" class="btn alt" data-gu="${i}" aria-label="تقديم">→</button>`:''}<button type="button" class="btn alt" data-gm="${i}">اجعلها الرئيسية</button><button type="button" class="btn alt" data-gx="${i}" style="color:var(--bad)" aria-label="حذف">×</button></div></div>`}).join('')}</div>`:''}
   <label class="btn alt" style="cursor:pointer;display:inline-flex;align-items:center;width:auto;min-height:38px;padding:4px 14px;margin-top:8px">+ إضافة صور<input type="file" accept="image/*" multiple id="gadd" hidden></label>
-  ${(p.gal||[]).length?`<label class="row" style="color:var(--ink);margin-top:10px"><input type="checkbox" id="gpk" ${p.galPick?'checked':''} style="width:20px;height:20px"> الزبون يختار شكلاً أو لوناً واحداً عند الطلب (يظهر اختياره في الطلب)</label>
-  <div class="tg" ${p.galPick?'':'hidden'} id="gpkw"><input type="text" id="gpn" value="${esc(p.galName||'')}" placeholder="عنوان الاختيار: اختر الشكل / اختر اللون" aria-label="عنوان الاختيار"><input type="text" dir="ltr" id="gpne" value="${esc(p.galName_en||'')}" placeholder="Choose the shape / colour" aria-label="English"></div>
-  ${p.galPick&&!(db.settings&&db.settings.galReady)?'<p class="oos" style="margin:6px 0 0">لتفعيل اختيار الزبون في المتجر شغّلي ملف 17-product-gallery.sql في Supabase. حتى ذلك الحين تظهر الصور فقط.</p>':''}`:''}</div>
+  ${(p.gal||[]).some(g=>(g.kind||(String(g.label||'').trim()?'opt':'angle'))==='opt')?`<div class="tg" style="margin-top:10px"><input type="text" id="gpn" value="${esc(p.galName||'')}" placeholder="عنوان الاختيار: اختر الشكل / اختر اللون" aria-label="عنوان الاختيار"><input type="text" dir="ltr" id="gpne" value="${esc(p.galName_en||'')}" placeholder="Choose the shape / colour" aria-label="English"></div>
+  ${!(db.settings&&db.settings.galReady)?'<p class="oos" style="margin:6px 0 0">لتفعيل اختيار الشكل أو اللون في المتجر شغّلي ملف 17-product-gallery.sql في Supabase. حتى ذلك الحين تظهر الصور فقط.</p>':''}`:''}</div>
   <label for="fn">اسم المنتج</label><input id="fn" type="text" required value="${esc(p.name)}">
   <label for="fc">القسم الرئيسي</label><select id="fc" required>${catList().map(c=>`<option ${c.name===p.cat?'selected':''}>${esc(c.name)}</option>`).join('')}${p.cat&&!catList().some(c=>c.name===p.cat)?`<option selected>${esc(p.cat)}</option>`:''}</select>
   <label for="fsub">القسم الفرعي</label><select id="fsub"><option value="">—</option>${((catList().find(c=>c.name===p.cat)||catList()[0]||{}).subs||[]).map(x=>`<option ${x.name===p.sub?'selected':''}>${esc(x.name)}</option>`).join('')}</select><p class="note" style="margin:4px 0 0">لإضافة قسم جديد: تبويب «الأقسام».</p>
@@ -725,7 +730,12 @@ function editProduct(id,pre={}){
   $('#phd')&&($('#phd').ontoggle=()=>{if($('#phd').open)loadHist(id,$('#phl'))});
   const syncO=()=>{if(!p.opts)return;p.opts=p.opts.map((o,i)=>({name:$(`[data-on="${i}"]`).value.trim(),name_en:$(`[data-one="${i}"]`).value.trim(),values:$(`[data-ovs="${i}"]`).value.split(/[,،]/).map(x=>x.trim()).filter(Boolean)}))};
   const sync=()=>{syncO();p.sub=$('#fsub').value;{const c=catList().find(x=>x.name===$('#fc').value);p.cat_en=c?c.name_en:'';p.sub_en=((c&&c.subs)||[]).find(x=>x.name===p.sub)?.name_en||''};p.tags=$('#ftags').value.split(/[,،]/).map(x=>x.trim()).filter(Boolean);p.name_en=$('#fne').value;p.desc_en=$('#fde').value;p.name=$('#fn').value;p.cat=$('#fc').value;p.desc=$('#fd').value;p.unit=$('#fu').value;p.ask=$('#fa').checked;
-    if(p.gal){p.gal=p.gal.map((g,i)=>({...g,label:($(`[data-gl="${i}"]`)?.value??g.label??'').trim(),label_en:($(`[data-gle="${i}"]`)?.value??g.label_en??'').trim()}));if($('#gpk')){p.galPick=$('#gpk').checked;p.galName=$('#gpn').value.trim();p.galName_en=$('#gpne').value.trim()}if(!p.gal.length){delete p.gal;delete p.galPick;delete p.galName;delete p.galName_en}}
+    if(p.gal){p.gal=p.gal.map((g,i)=>{const kind=$(`[data-gk="${i}"]`)?.value||g.kind||(String(g.label||'').trim()?'opt':'angle');const x={...g,kind};
+        if(kind==='opt'){x.label=($(`[data-gl="${i}"]`)?.value??g.label??'').trim();x.label_en=($(`[data-gle="${i}"]`)?.value??g.label_en??'').trim();x.sku=latin($(`[data-gsk="${i}"]`)?.value??g.sku??'').trim();if(!x.sku){delete x.sku;delete x.stock}}
+        return x});
+      if($('#gpn')){p.galName=$('#gpn').value.trim();p.galName_en=$('#gpne').value.trim()}
+      p.galPick=p.gal.some(g=>g.kind==='opt');if(!p.galPick){delete p.galName;delete p.galName_en}
+      if(!p.gal.length){delete p.gal;delete p.galPick;delete p.galName;delete p.galName_en}}
     p.vars=p.vars.map((v,i)=>({...v,sku:$(`[data-vk="${i}"]`).value.trim()||undefined,label:$(`[data-vl="${i}"]`).value,price:+$(`[data-vp="${i}"]`).value||0,stock:$(`[data-vs="${i}"]`).value===''?null:+$(`[data-vs="${i}"]`).value}))};
   document.querySelectorAll('[data-vimg]').forEach(x=>x.onchange=e=>{const f=e.target.files[0];if(!f)return;sync();shrink(f,1200,d=>{p.vars[+x.dataset.vimg].img=d;draw()})});
   $('#fc').onchange=()=>{sync();p.sub='';draw()};
@@ -741,18 +751,20 @@ function editProduct(id,pre={}){
   document.querySelectorAll('[data-vx]').forEach(b=>b.onclick=()=>{sync();p.vars.splice(+b.dataset.vx,1);draw()});
   $('#pimg').onchange=e=>{const f=e.target.files[0];if(!f)return;sync();shrink(f,1200,d=>{p.img=d;draw()})};
   $('#rmimg')&&($('#rmimg').onclick=()=>{sync();delete p.img;draw()});
-  $('#gadd').onchange=e=>{const fs=[...e.target.files].filter(x=>/^image\//.test(x.type));if(!fs.length)return;sync();let n=fs.length;const out=[];fs.forEach((x,k)=>shrink(x,1200,d=>{out[k]={img:d,label:'',label_en:''};if(--n===0){(p.gal=p.gal||[]).push(...out.filter(Boolean));draw()}}))};
-  $('#gpk')&&($('#gpk').onchange=()=>{sync();draw()});
+  $('#gadd').onchange=e=>{const fs=[...e.target.files].filter(x=>/^image\//.test(x.type));if(!fs.length)return;sync();let n=fs.length;const out=[];fs.forEach((x,k)=>shrink(x,1200,d=>{out[k]={img:d,kind:'angle'};if(--n===0){(p.gal=p.gal||[]).push(...out.filter(Boolean));draw()}}))};
+  document.querySelectorAll('[data-gk]').forEach(el=>el.onchange=()=>{sync();draw()});
   document.querySelectorAll('[data-gx]').forEach(b=>b.onclick=()=>{sync();p.gal.splice(+b.dataset.gx,1);if(!p.gal.length){delete p.gal;delete p.galPick}draw()});
   document.querySelectorAll('[data-gu]').forEach(b=>b.onclick=()=>{sync();const i=+b.dataset.gu;[p.gal[i-1],p.gal[i]]=[p.gal[i],p.gal[i-1]];draw()});
-  document.querySelectorAll('[data-gm]').forEach(b=>b.onclick=()=>{sync();const i=+b.dataset.gm,g=p.gal[i];if(p.img)p.gal[i]={img:p.img,label:'',label_en:''};else p.gal.splice(i,1);p.img=g.img;if(!p.gal.length){delete p.gal;delete p.galPick}draw()});
+  document.querySelectorAll('[data-gm]').forEach(b=>b.onclick=()=>{sync();const i=+b.dataset.gm,g=p.gal[i];if(p.img)p.gal[i]={img:p.img,kind:'angle'};else p.gal.splice(i,1);p.img=g.img;if(!p.gal.length){delete p.gal;delete p.galPick}draw()});
   $('#del')&&($('#del').onclick=()=>{sync();confirmDel=true;draw()});$('#del0')&&($('#del0').onclick=()=>{sync();confirmDel=false;draw()});
   $('#del2')&&($('#del2').onclick=async()=>{const r=await sb.from('products').delete().eq('id',id);if(r.error)return fail('ما انحذف المنتج',r.error);db.products=db.products.filter(x=>x.id!==id);close();renderAdmin();toast('تم حذف المنتج')});
   $('#pf').onsubmit=async e=>{e.preventDefault();sync();
     if(!p.ask&&p.vars.some(v=>!(+v.price>0))){toast('في حجم سعره صفر – اكتب السعر أو فعّل «السعر عند الطلب»');const z=p.vars.findIndex(v=>!(+v.price>0));$(`[data-vp="${z}"]`)?.focus();return}
     if(p.vars.some(v=>!String(v.label).trim())){toast('في حجم بدون اسم');return}
-    if(p.galPick&&(p.gal||[]).some(g=>!g.label)){toast('اكتب اسماً لكل صورة إضافية (الشكل أو اللون) لأن الزبون سيختار منها');$('[data-gl]')&&[...document.querySelectorAll('[data-gl]')].find(x=>!x.value.trim())?.focus();return}
-    if(p.galPick&&new Set(p.gal.map(g=>g.label)).size!==p.gal.length){toast('صورتان بنفس الاسم – غيّري أحدهما');return}
+    {const O=(p.gal||[]).filter(g=>g.kind==='opt');
+    if(O.some(g=>!g.label)){toast('اكتبي اسماً لكل شكل أو لون، لأن الزبون سيختار منها');[...document.querySelectorAll('[data-gl]')].find(x=>!x.value.trim())?.focus();return}
+    if(new Set(O.map(g=>g.label)).size!==O.length){toast('شكلان أو لونان بنفس الاسم – غيّري أحدهما');return}
+    const sk=O.map(g=>codeN(g.sku||'')).filter(Boolean);if(new Set(sk).size!==sk.length){toast('رمز فرعي مكرر لشكلين – لكل شكل رمز مختلف');return}}
     if(new Set(p.vars.map(v=>v.label.trim())).size!==p.vars.length){toast('في حجمين بنفس الاسم – غيّر واحد منهم');return}const btn=e.submitter||$('#pf button:last-child');btn.disabled=true;btn.textContent='جاري الحفظ…';await uploadProductImgs(p);const i=db.products.findIndex(x=>x.id===p.id);i<0?db.products.unshift(p):db.products[i]=p;if(await saveProduct(p)){close();renderAdmin();toast('تم الحفظ')}else{btn.disabled=false;btn.textContent='حفظ'}};};
   draw();show('#modal');
 }
@@ -975,7 +987,7 @@ let PH=[];
 function panePhotos(){const lab=p=>{const c=[...new Set(p.vars.map(v=>v.sku).filter(Boolean))].slice(0,3).join('، ');return `${p.name} — ${p.cat||''}${p.sub?' / '+p.sub:''}${c?' · رمز '+c:''} #${p.id}`};const byLab=new Map(db.products.map(p=>[lab(p),p]));
   const done=PH.filter(x=>x.pid).length,noimg=db.products.filter(p=>!p.img).length;
   $('#pane').innerHTML=`<div class="kpis"><div class="kpi"><span class="kn">${db.products.length}</span><span>منتج</span></div><div class="kpi"><span class="kn">${noimg}</span><span>منتج بدون صورة</span></div><div class="kpi"><span class="kn">${PH.length}</span><span>صورة مختارة</span></div><div class="kpi"><span class="kn">${done}</span><span>صورة مربوطة بمنتج</span></div></div>
-  <p class="muted" style="margin:0 0 10px">اختر عدة صور دفعة واحدة (أو اسحبها إلى هنا). يقترح النظام المنتج من اسم الملف، ويمكنك تغييره بالبحث بالاسم. عند الحفظ تُرفع الصور وتصبح الصورة الرئيسية للمنتج. إذا كان للمنتج صورة، تُضاف الصورة الجديدة كصورة إضافية (شكل أو لون آخر) إلا إذا اخترتِ «جعلها الصورة الرئيسية».</p>
+  <p class="muted" style="margin:0 0 10px">اختر عدة صور دفعة واحدة (أو اسحبها إلى هنا). يقترح النظام المنتج من اسم الملف، ويمكنك تغييره بالبحث بالاسم. عند الحفظ تُرفع الصور وتصبح الصورة الرئيسية للمنتج. إذا كان للمنتج صورة، تُضاف الصورة الجديدة كصورة إضافية (زاوية أخرى) إلا إذا اخترتِ «جعلها الصورة الرئيسية». الأشكال والألوان ورموزها الفرعية تُحدَّد من شاشة تعديل المنتج.</p>
   <div id="phDrop" style="border:2px dashed var(--line);border-radius:var(--r);padding:18px;text-align:center;margin-bottom:12px;background:#fff"><label class="btn" style="cursor:pointer;display:inline-flex;align-items:center;width:auto">اختيار صور<input type="file" id="phIn" accept="image/*" multiple hidden></label> <span class="muted">أو اسحب الصور هنا</span></div>
   <datalist id="phList">${db.products.map(p=>`<option value="${esc(lab(p))}">`).join('')}</datalist>
   ${PH.length?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="btn" id="phSave" ${done?'':'disabled'}>حفظ ${done} صورة على المنتجات</button><button class="btn ghost" id="phClr">مسح القائمة</button><span id="phMsg" class="muted" style="align-self:center"></span></div>`:''}
@@ -998,10 +1010,10 @@ function panePhotos(){const lab=p=>{const c=[...new Set(p.vars.map(v=>v.sku).fil
     for(const x of todo){const p=db.products.find(q=>q.id===x.pid);if(!p)continue;
       $('#phMsg').textContent=`جارٍ رفع ${++k} من ${todo.length}…`;const url=await uploadImg(x.data);if(!url)break;
       const q=changed.get(p.id)||JSON.parse(JSON.stringify(p));
-      if(!q.img||x.rep){if(q.img&&x.rep)(q.gal=q.gal||[]).unshift({img:q.img,label:'',label_en:''});q.img=url;nMain++}else{(q.gal=q.gal||[]).push({img:url,label:'',label_en:''});nGal++}
+      if(!q.img||x.rep){if(q.img&&x.rep)(q.gal=q.gal||[]).unshift({img:q.img,kind:'angle'});q.img=url;nMain++}else{(q.gal=q.gal||[]).push({img:url,kind:'angle'});nGal++}
       changed.set(p.id,q);x.url=url}
     if(changed.size&&await persist([...changed.values()])){PH.forEach(x=>{if(x.url)x.ok=true});toast(`حُفظت ${nMain+nGal} صورة`)}
-    panePhotos();$('#phMsg').textContent=nGal?`${nMain} صورة رئيسية و${nGal} صورة إضافية. لكتابة اسم الشكل أو اللون لكل صورة إضافية افتحي المنتج من «المنتجات».`:''})}
+    panePhotos();$('#phMsg').textContent=nGal?`${nMain} صورة رئيسية و${nGal} صورة إضافية. أُضيفت كزوايا أخرى؛ إن كانت أشكالاً أو ألواناً افتحي المنتج من «المنتجات» وغيّري نوعها واكتبي اسمها ورمزها الفرعي.`:''})}
 
 function paneSeasons(){const d=RT.today();const tags=[...new Set(db.products.flatMap(p=>p.tags||[]))];
   pickPane({key:'seasons',prefix:'offer',path:'/offers/',load:()=>RT.seasons(db.settings,true),defaults:()=>RT.DEFAULT_SEASONS,member:(t,p)=>RT.inSeason(t,p),suggest:(x,c)=>RT.suggestSeasonPick(x,c),allowAll:true,
@@ -1164,7 +1176,7 @@ document.addEventListener('click',e=>{const a=e.target.closest('a[data-nav],a[da
 document.addEventListener('click',e=>{const t=e.target.closest('button,[data-close]');if(!t)return;const d=t.dataset;
   if('close' in d)close();
   else if(d.p)openProductNav(d.p);
-  else if(d.cq){const c=cart[+d.cq];const p=db.products.find(x=>x.id===c.pid);const mx=p?maxQ(p.vars[c.vi]):Infinity;if(+d.d>0&&c.q>=mx){toast(UI.maxIn[en()?1:0]+' '+mx);return}c.q+= +d.d;if(c.q<1)cart.splice(+d.cq,1);keepCart();updCount();renderCart()}
+  else if(d.cq){const c=cart[+d.cq];const p=db.products.find(x=>x.id===c.pid);const mx=p?gMax(p.vars[c.vi],c.g!=null?galOf(p)[c.g]:null):Infinity;if(+d.d>0&&c.q>=mx){toast(UI.maxIn[en()?1:0]+' '+mx);return}c.q+= +d.d;if(c.q<1)cart.splice(+d.cq,1);keepCart();updCount();renderCart()}
   else if(d.rm){cart.splice(+d.rm,1);keepCart();updCount();renderCart()}
   else if(d.tab){adminTab=d.tab;renderAdmin();if(d.tab==='orders')refreshOrders()}
   else if(t.id==='oref')refreshOrders(true);
