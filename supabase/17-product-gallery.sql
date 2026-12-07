@@ -7,6 +7,8 @@
 --   sku          – optional sub code of that shape / colour in the stock system. When set, the order takes stock from
 --                  that sub code and the order line carries it; the shop shows that shape as sold out on its own.
 --                  Without a sub code the shape shares the size's code and quantity.
+-- Each order line also keeps 'img' (the chosen photo, else the size / product photo) so the order shows what was picked.
+-- Checkout: phone (8+ digits) and address are required (address may be empty only for a pickup zone).
 -- The order line shows the choice after the size, e.g. «قطعة – قلب», and keeps 'g' (photo number) and 'pick' (its name).
 
 create or replace function public.gal_is_opt(g jsonb) returns boolean
@@ -80,6 +82,10 @@ begin
   c := payload->'customer';
   if jsonb_typeof(c) <> 'object' then raise exception 'missing_contact'; end if;
   if coalesce(trim(c->>'name'),'') = '' or coalesce(trim(c->>'phone'),'') = '' then raise exception 'missing_contact'; end if;
+  -- phone (at least 8 digits) and address are required; the address may be left empty only for pickup from the showroom
+  if length(regexp_replace(c->>'phone', '\D', '', 'g')) < 8 then raise exception 'bad_phone'; end if;
+  if length(trim(coalesce(c->>'addr', ''))) < 3
+     and coalesce(z->>'name', '') || ' ' || coalesce(z->>'name_en', '') !~* '(استلام|pickup)' then raise exception 'missing_address'; end if;
   if length(c->>'name') > 120 or length(c->>'phone') > 30 or length(coalesce(c->>'addr','')) > 400
      or length(coalesce(c->>'note','')) > 1000 or length(coalesce(c->>'country','')) > 80
      or length(coalesce(c->>'city','')) > 80 then raise exception 'too_long'; end if;
@@ -102,7 +108,7 @@ begin
     if v is null then raise exception 'bad_variant:%', pid; end if;
     -- chosen photo (shape / colour) from the product's extra photos
     gi := null; pk := null;
-    gsku := null;
+    gsku := null; g := null;
     if coalesce(it->>'g', '') ~ '^\d+$' then
       gi := (it->>'g')::int; g := p->'gal'->gi;
       if g is null or not public.gal_is_opt(g) then raise exception 'bad_variant:%', pid; end if;
@@ -136,7 +142,10 @@ begin
     subtotal := subtotal + price * q;
     lines := lines || (jsonb_build_object('pid', pid, 'vi', vi, 'sku', coalesce(gsku, v->>'sku'), 'inv', inv, 'name', p->>'name', 'v', concat_ws(' – ', v->>'label', pk), 'price', price, 'base', bp, 'q', q)
              || case when off > 0 then jsonb_build_object('was', was, 'off', off) else '{}'::jsonb end
-             || case when pk is not null then jsonb_build_object('g', gi, 'pick', pk) else '{}'::jsonb end);
+             || case when pk is not null then jsonb_build_object('g', gi, 'pick', pk) else '{}'::jsonb end
+             || jsonb_build_object('img', coalesce(nullif(g->>'img', ''), nullif(v->>'img', ''), nullif(p->>'img', ''),
+                                                    (select nullif(x->>'img', '') from jsonb_array_elements(p->'vars') x where coalesce(x->>'img', '') <> '' limit 1),
+                                                    (select nullif(x->>'img', '') from jsonb_array_elements(case when jsonb_typeof(p->'gal') = 'array' then p->'gal' else '[]'::jsonb end) x where coalesce(x->>'img', '') <> '' limit 1))));
   end loop;
 
   free_over := nullif(s->>'freeOver','')::numeric;
