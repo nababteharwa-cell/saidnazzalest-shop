@@ -1,5 +1,6 @@
 -- 17) Extra product photos: other angles, and shapes / colours the customer chooses (each may have its own sub code).
--- Run in Supabase → SQL Editor, after 16-seasonal-offers.sql. Safe to run again (it only replaces functions).
+-- Run in Supabase → SQL Editor. It includes everything from 16-seasonal-offers.sql, so 16 is not needed separately.
+-- Safe to run again (it only replaces functions).
 --
 -- data.gal: [{img, kind, label, label_en, sku}]
 --   kind 'angle' – another photo of the same product (no choice)
@@ -10,6 +11,24 @@
 -- Each order line also keeps 'img' (the chosen photo, else the size / product photo) so the order shows what was picked.
 -- Checkout: phone (8+ digits) and address are required (address may be empty only for a pickup zone).
 -- The order line shows the choice after the size, e.g. «قطعة – قلب», and keeps 'g' (photo number) and 'pick' (its name).
+
+-- seasonal discount of a product today (same as file 16)
+create or replace function public.shop_offer(p jsonb, s jsonb default null) returns numeric
+language sql stable security definer set search_path = public as $$
+  select coalesce(max(least(greatest((x->>'off')::numeric, 0), 90)), 0)
+    from jsonb_array_elements(case when jsonb_typeof(coalesce(s, (select data from settings where id = 1))->'seasons') = 'array'
+                                   then coalesce(s, (select data from settings where id = 1))->'seasons' else '[]'::jsonb end) x
+   where coalesce((x->>'on')::boolean, false)
+     and coalesce(x->>'off', '') ~ '^[0-9]+(\.[0-9]+)?$' and (x->>'off')::numeric > 0
+     and coalesce(x->>'from', '') ~ '^\d{4}-\d{2}-\d{2}$' and coalesce(x->>'to', '') ~ '^\d{4}-\d{2}-\d{2}$'
+     and (now() at time zone 'Asia/Amman')::date between (x->>'from')::date and (x->>'to')::date
+     and (   x->'pick'->>'*' = '*'
+          or x->'pick'->>(p->>'cat') = '*'
+          or (jsonb_typeof(x->'pick'->(p->>'cat')) = 'array' and x->'pick'->(p->>'cat') ? coalesce(p->>'sub', ''))
+          or (coalesce(x->>'tag', '') <> '' and jsonb_typeof(p->'tags') = 'array' and p->'tags' ? (x->>'tag')))
+$$;
+revoke all on function public.shop_offer(jsonb, jsonb) from public;
+
 
 create or replace function public.gal_is_opt(g jsonb) returns boolean
 language sql immutable as $$
